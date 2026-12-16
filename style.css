@@ -252,3 +252,11 @@ body[data-device="touch"] #ghost-status{z-index:59}
 .overlay-row .ov-del:hover{color:#e09a8a}
 .overlay-row .ov-label{font-size:7px;letter-spacing:1px;font-weight:700;color:#8da48d;min-width:26px}
 .overlay-row .ov-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c4d2cc}
+
+/* PNG export: effects (blur + optional smoothing modes) */
+.effect-row{display:flex;align-items:center;gap:9px;font-size:10px;color:#aebeb6;margin:2px 0 4px}
+.effect-row label{white-space:nowrap}
+.effect-row input[type=range]{flex:1;min-width:80px;accent-color:var(--lime);background:transparent}
+.effect-row output{min-width:46px;text-align:right;font-size:9px;color:#c4d2cc;font-family:ui-monospace,monospace}
+.effect-checks{margin:6px 0 4px;gap:14px;flex-wrap:wrap}
+.effect-checks label{cursor:pointer;user-select:none}

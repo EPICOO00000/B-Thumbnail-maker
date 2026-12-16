@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { TransformControls } from './vendor/controls/TransformControls.js';
 import { GLTFExporter } from './vendor/exporters/GLTFExporter.js';
-import { loadAssets, blockDefs, assetData, textures, toolNames, toolIcon, textureURL, makeTool, makeLamp, makeBlock, pixelTexture, toolTextureName, setToolLighting, decode64, catalog, itemDefs, blockIcon, fallbackIcon, renderAssetThumbnail, resolveBlock, baseTexture, updateAssetAnimations, getBlockPrototype } from './lib/assets.js';
+import { loadAssets, blockDefs, assetData, textures, toolNames, toolIcon, textureURL, makeTool, makeLamp, makeBlock, pixelTexture, toolTextureName, setToolLighting, packTextures, decode64, catalog, itemDefs, blockIcon, fallbackIcon, renderAssetThumbnail, resolveBlock, baseTexture, updateAssetAnimations, getBlockPrototype } from './lib/assets.js';
 import { VoxelWorld, createTree, createRock } from './lib/world.js';
 import { JOINTS, createCharacter, copyPose, neutralPose, presetPose, applyPose, equip } from './lib/character.js';
 import { PARTICLE_TYPES, createEmitter, setEmitterTexture, createImageObject, fxIcon } from './lib/fx.js';
@@ -892,11 +892,33 @@ async function main(){
     const visible=helpers.visible,markerStates=objects.filter(r=>r.character).map(r=>[r.character.markers,r.character.markers.visible]);
     helpers.visible=false;markerStates.forEach(([m])=>m.visible=false);renderer.render(scene,camera);helpers.visible=visible;markerStates.forEach(([m,v])=>m.visible=v);
   }
+  // ── Export effects: every one optional, live in the preview, applied on ──
+  // download only — the editor view never changes (the dialog is modal, so
+  // temporary texture flips and the supersampled render scale stay hidden).
+  const fx={blur:0,textures:false,edges:false,soften:false};
+  let basePixelRatio=null,baseFrame=null,smoothedTextures=null;
+  function setSceneTextureSmoothing(on){
+    if(on){
+      if(smoothedTextures)return;
+      const pool=[...packTextures()];
+      for(const e of customBlockTex.values())if(e.tex)pool.push(e.tex);
+      for(const a of imageAssets)if(a.tex)pool.push(a.tex);
+      const seen=new Set();smoothedTextures=[];
+      for(const t of pool){if(!t||seen.has(t)||t.magFilter!==THREE.NearestFilter)continue;seen.add(t);t.magFilter=THREE.LinearFilter;t.needsUpdate=true;smoothedTextures.push(t);}
+    }else if(smoothedTextures){
+      for(const t of smoothedTextures){t.magFilter=THREE.NearestFilter;t.needsUpdate=true;}
+      smoothedTextures=null;
+    }
+  }
+  // Cleaner edges: while the dialog is open the scene renders at 2× and the
+  // preview/export downsample it with high-quality smoothing (supersampling).
+  function applyExportScale(){if(basePixelRatio)renderer.setPixelRatio(basePixelRatio*(fx.edges?2:1));}
   function captureStill(){
     try{
       cleanRender();
-      const frame=overlays.length?composeFrame():canvas;
-      frame.toBlob(b=>{if(b){download(b,safeName(sceneName)+'.png');toast(overlays.length?'PNG frame saved with overlays.':'PNG frame saved.');}},'image/png');
+      const decorated=overlays.length||fx.blur>0||fx.soften||fx.edges;
+      const frame=decorated?composeFrame():canvas;
+      frame.toBlob(b=>{if(b){download(b,safeName(sceneName)+'.png');toast(decorated?'PNG frame saved with effects.':'PNG frame saved.');}},'image/png');
       $('#export-dialog').close();
     }catch(e){toast('Capture failed: '+e.message);}
   }
@@ -931,13 +953,23 @@ async function main(){
   function refreshOverlayPreview(){
     const pc=$('#overlay-preview');if(!pc)return;
     cleanRender();
-    const w=canvas.width,h=canvas.height;
+    const baseW=Math.max(1,baseFrame?baseFrame.w:canvas.width),baseH=Math.max(1,baseFrame?baseFrame.h:canvas.height);
     const cssW=Math.max(120,pc.clientWidth||pc.parentElement.clientWidth-12);
-    const cssH=Math.max(40,Math.round(cssW*h/Math.max(1,w)));
+    const cssH=Math.max(40,Math.round(cssW*baseH/baseW));
     if(pc.width!==cssW||pc.height!==cssH){pc.width=cssW;pc.height=cssH;}
-    const ctx=pc.getContext('2d');
-    ctx.clearRect(0,0,cssW,cssH);ctx.drawImage(canvas,0,0,cssW,cssH);
+    const ctx=pc.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.clearRect(0,0,cssW,cssH);
+    ctx.drawImage(canvas,0,0,cssW,cssH);
+    // Background blur — proportional to the preview scale so it matches the export.
+    const blurR=fx.blur*(cssW/baseW);
+    if(blurR>.35){ctx.save();ctx.filter='blur('+blurR+'px)';ctx.drawImage(canvas,0,0,cssW,cssH);ctx.restore();}
     drawOverlays(ctx,cssW,cssH);
+    if(fx.soften){
+      const sR=Math.max(.45,cssW/1200);
+      const tmp=document.createElement('canvas');tmp.width=cssW;tmp.height=cssH;
+      tmp.getContext('2d').drawImage(pc,0,0);
+      ctx.save();ctx.filter='blur('+sR+'px)';ctx.drawImage(tmp,0,0);ctx.restore();
+    }
     if(selectedOverlay){
       const b=overlayBox(selectedOverlay,ctx,cssW,cssH);
       ctx.save();ctx.strokeStyle='#a9d66b';ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.restore();
@@ -1015,11 +1047,39 @@ async function main(){
   $('#overlay-preview').addEventListener('pointerup',stopOverlayDrag);
   $('#overlay-preview').addEventListener('pointercancel',stopOverlayDrag);
   function composeFrame(){
-    const c=document.createElement('canvas');c.width=canvas.width;c.height=canvas.height;
-    const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);drawOverlays(ctx,c.width,c.height);
-    return c;
+    const bw=Math.max(1,baseFrame?baseFrame.w:canvas.width),bh=Math.max(1,baseFrame?baseFrame.h:canvas.height);
+    const out=document.createElement('canvas');out.width=bw;out.height=bh;
+    const ctx=out.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.drawImage(canvas,0,0,bw,bh);   // sharp base — a 2× scene downscales here
+    if(fx.blur>0){ctx.save();ctx.filter='blur('+fx.blur+'px)';ctx.drawImage(canvas,0,0,bw,bh);ctx.restore();}
+    drawOverlays(ctx,bw,bh);
+    if(fx.soften){
+      const sR=Math.max(.6,bw/1200);
+      const tmp=document.createElement('canvas');tmp.width=bw;tmp.height=bh;
+      tmp.getContext('2d').drawImage(out,0,0);
+      ctx.save();ctx.filter='blur('+sR+'px)';ctx.drawImage(tmp,0,0);ctx.restore();
+    }
+    return out;
   }
-  $('#open-export').onclick=()=>{$('#export-dialog').showModal();overlayChanged(true);};$('#shot').onclick=captureStill;
+  $('#effect-blur').oninput=e=>{fx.blur=+e.target.value||0;$('#effect-blur-value').textContent=fx.blur?fx.blur+' px':'off';refreshOverlayPreview();};
+  $('#fx-textures').onchange=e=>{fx.textures=e.target.checked;setSceneTextureSmoothing(fx.textures);refreshOverlayPreview();};
+  $('#fx-edges').onchange=e=>{fx.edges=e.target.checked;applyExportScale();refreshOverlayPreview();};
+  $('#fx-soften').onchange=e=>{fx.soften=e.target.checked;refreshOverlayPreview();};
+  $('#open-export').onclick=()=>{
+    basePixelRatio=renderer.getPixelRatio();
+    baseFrame={w:canvas.width,h:canvas.height};
+    if(fx.textures)setSceneTextureSmoothing(true);
+    applyExportScale();
+    $('#export-dialog').showModal();
+    overlayChanged(true);
+  };
+  // The editor always returns to its native resolution and crisp textures when
+  // the dialog closes; effect settings themselves persist for the session.
+  $('#export-dialog').addEventListener('close',()=>{
+    if(basePixelRatio)renderer.setPixelRatio(basePixelRatio);
+    setSceneTextureSmoothing(false);
+  });
+  $('#shot').onclick=captureStill;
   $('#help-btn').onclick=()=>$('#help-dialog').showModal();
   $$('.dialog-close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   $$('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));
