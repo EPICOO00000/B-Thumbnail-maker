@@ -927,27 +927,49 @@ async function main(){
   // fractions of the frame so the preview and the export always match.
   const overlays=[];let selectedOverlay=null,overlayDrag=null;
   const escOverlay=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const overlayFont=px=>`900 ${Math.round(px)}px ui-sans-serif,system-ui,"Segoe UI",Tahoma,sans-serif`;
-  function overlayBox(ov,ctx,w,h){
+  // Font stacks for text overlays — system fonts only, so the editor stays offline.
+  const OVERLAY_FONTS=[
+    ['Sans (default)','ui-sans-serif,system-ui,"Segoe UI",Tahoma,sans-serif'],
+    ['Impact','Impact,"Arial Black",sans-serif'],
+    ['Arial','Arial,Helvetica,sans-serif'],
+    ['Verdana','Verdana,Geneva,sans-serif'],
+    ['Trebuchet','"Trebuchet MS",sans-serif'],
+    ['Georgia','Georgia,serif'],
+    ['Times','"Times New Roman",Times,serif'],
+    ['Courier','"Courier New",Courier,monospace'],
+    ['Palatino','Palatino,"Palatino Linotype",serif'],
+    ['Comic','"Comic Sans MS",cursive']
+  ];
+  const DEFAULT_OVERLAY_FONT=OVERLAY_FONTS[0][1];
+  const overlayFont=(px,stack)=>`900 ${Math.round(px)}px ${stack||DEFAULT_OVERLAY_FONT}`;
+  // Center, rotation (radians) and unrotated size of an overlay at frame size w×h.
+  function overlayGeom(ov,ctx,w,h){
+    const cx=ov.x*w,cy=ov.y*h,rot=(ov.rot||0)*Math.PI/180;
+    let bw,bh;
     if(ov.type==='text'){
-      ctx.save();ctx.font=overlayFont(ov.size*h);const m=ctx.measureText(ov.text||' ');ctx.restore();
-      const padX=m.width/2+ov.size*h*.2,padY=ov.size*h*.65;
-      return {x:ov.x*w-padX,y:ov.y*h-padY,w:padX*2,h:padY*2};
+      ctx.save();ctx.font=overlayFont(ov.size*h,ov.font);
+      const m=ctx.measureText(ov.text||' ');ctx.restore();
+      bw=m.width+ov.size*h*.4;bh=ov.size*h*1.3;
+    }else{
+      bw=ov.w*w;bh=bw*((ov.img&&ov.img.naturalHeight/ov.img.naturalWidth)||.5);
     }
-    const iw=ov.w*w,ih=iw*((ov.img&&ov.img.naturalHeight/ov.img.naturalWidth)||.5);
-    return {x:ov.x*w-iw/2,y:ov.y*h-ih/2,w:iw,h:ih};
+    return {cx,cy,rot,bw,bh};
   }
   function drawOverlays(ctx,w,h){
     for(const ov of overlays){
+      const ready=ov.type==='text'||(ov.img&&ov.img.complete&&ov.img.naturalWidth);
+      if(!ready)continue;
+      const g=overlayGeom(ov,ctx,w,h);
+      ctx.save();ctx.translate(g.cx,g.cy);ctx.rotate(g.rot);
       if(ov.type==='text'){
         const px=ov.size*h;
-        ctx.save();ctx.font=overlayFont(px);ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.font=overlayFont(px,ov.font);ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=px*.14;ctx.shadowOffsetY=px*.04;
-        ctx.fillStyle=ov.color||'#ffffff';ctx.fillText(ov.text||'',ov.x*w,ov.y*h);ctx.restore();
-      }else if(ov.img&&ov.img.complete&&ov.img.naturalWidth){
-        const iw=ov.w*w,ih=iw*ov.img.naturalHeight/ov.img.naturalWidth;
-        ctx.drawImage(ov.img,ov.x*w-iw/2,ov.y*h-ih/2,iw,ih);
+        ctx.fillStyle=ov.color||'#ffffff';ctx.fillText(ov.text||'',0,0);
+      }else{
+        ctx.drawImage(ov.img,-g.bw/2,-g.bh/2,g.bw,g.bh);
       }
+      ctx.restore();
     }
   }
   function refreshOverlayPreview(){
@@ -971,8 +993,10 @@ async function main(){
       ctx.save();ctx.filter='blur('+sR+'px)';ctx.drawImage(tmp,0,0);ctx.restore();
     }
     if(selectedOverlay){
-      const b=overlayBox(selectedOverlay,ctx,cssW,cssH);
-      ctx.save();ctx.strokeStyle='#a9d66b';ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.restore();
+      const g=overlayGeom(selectedOverlay,ctx,cssW,cssH);
+      ctx.save();ctx.translate(g.cx,g.cy);ctx.rotate(g.rot);
+      ctx.strokeStyle='#a9d66b';ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.strokeRect(-g.bw/2,-g.bh/2,g.bw,g.bh);
+      ctx.restore();
     }
   }
   function renderOverlayList(){
@@ -980,8 +1004,12 @@ async function main(){
     if(!overlays.length){list.innerHTML='<p class="overlay-empty">No overlays — the PNG exports exactly as shown above.</p>';return;}
     list.innerHTML=overlays.map((ov,i)=>{
       const sel=ov===selectedOverlay?' selected':'';
-      if(ov.type==='text')return `<div class="overlay-row${sel}" data-i="${i}"><span class="ov-label">TEXT</span><input type="text" class="ov-text" value="${escOverlay(ov.text)}" maxlength="120" placeholder="Your text"><input type="range" class="ov-size" min="2" max="30" step="0.5" value="${(ov.size*100).toFixed(1)}" title="Size"><input type="color" class="ov-color" value="${ov.color}" title="Color"><button class="ov-del" title="Remove">✕</button></div>`;
-      return `<div class="overlay-row${sel}" data-i="${i}"><span class="ov-label">PNG</span><span class="ov-name" title="${escOverlay(ov.name||'image')}">${escOverlay(ov.name||'image')}</span><input type="range" class="ov-scale" min="5" max="150" step="1" value="${Math.round(ov.w*100)}" title="Width"><button class="ov-del" title="Remove">✕</button></div>`;
+      if(ov.type==='text'){
+        const curFont=ov.font||DEFAULT_OVERLAY_FONT;
+        const fontOpts=OVERLAY_FONTS.map(([label,stack])=>`<option value="${escOverlay(stack)}"${curFont===stack?' selected':''}>${label}</option>`).join('');
+        return `<div class="overlay-row${sel}" data-i="${i}"><span class="ov-label">TEXT</span><input type="text" class="ov-text" value="${escOverlay(ov.text)}" maxlength="120" placeholder="Your text"><select class="ov-font" title="Font">${fontOpts}</select><input type="range" class="ov-size" min="2" max="30" step="0.5" value="${(ov.size*100).toFixed(1)}" title="Size"><input type="color" class="ov-color" value="${ov.color}" title="Color"><input type="range" class="ov-rot" min="-180" max="180" step="1" value="${Math.round(ov.rot||0)}" title="Rotation"><button class="ov-del" title="Remove">✕</button></div>`;
+      }
+      return `<div class="overlay-row${sel}" data-i="${i}"><span class="ov-label">PNG</span><span class="ov-name" title="${escOverlay(ov.name||'image')}">${escOverlay(ov.name||'image')}</span><input type="range" class="ov-scale" min="5" max="150" step="1" value="${Math.round(ov.w*100)}" title="Width"><input type="range" class="ov-rot" min="-180" max="180" step="1" value="${Math.round(ov.rot||0)}" title="Rotation"><button class="ov-del" title="Remove">✕</button></div>`;
     }).join('');
   }
   function overlayChanged(rebuild){if(rebuild)renderOverlayList();refreshOverlayPreview();}
@@ -992,6 +1020,8 @@ async function main(){
     else if(e.target.classList.contains('ov-size'))ov.size=+e.target.value/100;
     else if(e.target.classList.contains('ov-color'))ov.color=e.target.value;
     else if(e.target.classList.contains('ov-scale'))ov.w=+e.target.value/100;
+    else if(e.target.classList.contains('ov-rot'))ov.rot=+e.target.value;
+    else if(e.target.classList.contains('ov-font'))ov.font=e.target.value;
     refreshOverlayPreview();
   });
   $('#overlay-list').addEventListener('click',e=>{
@@ -1001,7 +1031,7 @@ async function main(){
     selectedOverlay=overlays[i]||null;renderOverlayList();refreshOverlayPreview();
   });
   $('#add-overlay-text').onclick=()=>{
-    const ov={type:'text',text:'Your text',x:.5,y:.78,size:.09,color:'#ffffff'};
+    const ov={type:'text',text:'Your text',x:.5,y:.78,size:.09,color:'#ffffff',rot:0,font:DEFAULT_OVERLAY_FONT};
     overlays.push(ov);selectedOverlay=ov;overlayChanged(true);
     const inp=$('#overlay-list .overlay-row.selected .ov-text');if(inp){inp.focus();inp.select();}
   };
@@ -1010,7 +1040,7 @@ async function main(){
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{
       const url=URL.createObjectURL(f),img=new Image();img.src=url;await img.decode();URL.revokeObjectURL(url);
-      overlays.push({type:'image',img,name:f.name,x:.5,y:.5,w:.35});
+      overlays.push({type:'image',img,name:f.name,x:.5,y:.5,w:.35,rot:0});
       selectedOverlay=overlays[overlays.length-1];overlayChanged(true);
     }catch(err){toast('Could not load that image: '+err.message);}
   };
@@ -1021,8 +1051,11 @@ async function main(){
   function hitOverlay(pt){
     const p=$('#overlay-preview'),ctx=p.getContext('2d');
     for(let i=overlays.length-1;i>=0;i--){
-      const b=overlayBox(overlays[i],ctx,p.width,p.height);
-      if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h)return overlays[i];
+      const g=overlayGeom(overlays[i],ctx,p.width,p.height);
+      // Transform the point into the overlay's rotated local space.
+      const dx=pt.x-g.cx,dy=pt.y-g.cy,cos=Math.cos(g.rot),sin=Math.sin(g.rot);
+      const lx=dx*cos+dy*sin,ly=-dx*sin+dy*cos;
+      if(Math.abs(lx)<=g.bw/2&&Math.abs(ly)<=g.bh/2)return overlays[i];
     }
     return null;
   }
@@ -1030,8 +1063,8 @@ async function main(){
     const pt=overlayPoint(e);
     selectedOverlay=hitOverlay(pt);
     if(selectedOverlay){
-      const p=$('#overlay-preview'),b=overlayBox(selectedOverlay,p.getContext('2d'),p.width,p.height);
-      overlayDrag={ov:selectedOverlay,dx:pt.x-(b.x+b.w/2),dy:pt.y-(b.y+b.h/2)};
+      const p=$('#overlay-preview'),g=overlayGeom(selectedOverlay,p.getContext('2d'),p.width,p.height);
+      overlayDrag={ov:selectedOverlay,dx:pt.x-g.cx,dy:pt.y-g.cy};
       e.target.setPointerCapture(e.pointerId);
     }
     renderOverlayList();refreshOverlayPreview();

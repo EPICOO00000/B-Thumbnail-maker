@@ -260,3 +260,5 @@ body[data-device="touch"] #ghost-status{z-index:59}
 .effect-row output{min-width:46px;text-align:right;font-size:9px;color:#c4d2cc;font-family:ui-monospace,monospace}
 .effect-checks{margin:6px 0 4px;gap:14px;flex-wrap:wrap}
 .effect-checks label{cursor:pointer;user-select:none}
+.overlay-row select{flex:0 1 96px;min-width:70px;border:1px solid var(--line);border-radius:4px;background:#131a1d;color:var(--text);padding:4px 3px;font-size:9px;cursor:pointer}
+.overlay-row .ov-rot{flex:0 1 66px;min-width:52px}
