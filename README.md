@@ -25,7 +25,7 @@ Then open http://localhost:8000/.
 - **Light & camera.** Draggable sun pad, azimuth/elevation/strength, ambient fill, sun tint, four light presets, sky color or full skybox image, shadows, distance fog, and camera views (Perspective, Front, Top, Side, Close-up) with FOV control and frame-the-scene.
 - **Water.** Realistic welded water surfaces with scrolling wave normals, depth-based color, Fresnel sky reflection, sun glints and shoreline foam.
 - **Projects.** Save / open a `.bloxd.json` project (world, objects, poses, lighting, camera view, custom textures, skybox, images — everything embedded, nothing leaves your browser).
-- **Export.** One-click **PNG frame** — a clean still of the current view with editor helpers hidden.
+- **Export.** One-click **PNG frame** — a clean still of the current view with editor helpers hidden. The export dialog shows a WYSIWYG preview with optional effects (background blur, smooth textures, cleaner edges via supersampling, image soften) and draggable 2D text / PNG image overlays.
 
 ## Not included (on purpose)
 
