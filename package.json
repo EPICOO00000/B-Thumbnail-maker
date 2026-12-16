@@ -1,0 +1,14 @@
+{
+  "name": "bloxd-studio",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A local-first 3D scene studio built on the public Bloxd asset library.",
+  "scripts": {
+    "start": "python3 -m http.server 8000 --bind 0.0.0.0",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
