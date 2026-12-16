@@ -893,9 +893,133 @@ async function main(){
     helpers.visible=false;markerStates.forEach(([m])=>m.visible=false);renderer.render(scene,camera);helpers.visible=visible;markerStates.forEach(([m,v])=>m.visible=v);
   }
   function captureStill(){
-    try{cleanRender();canvas.toBlob(b=>{if(b){download(b,safeName(sceneName)+'.png');toast('PNG frame saved.');}},'image/png');$('#export-dialog').close();}catch(e){toast('Capture failed: '+e.message);}
+    try{
+      cleanRender();
+      const frame=overlays.length?composeFrame():canvas;
+      frame.toBlob(b=>{if(b){download(b,safeName(sceneName)+'.png');toast(overlays.length?'PNG frame saved with overlays.':'PNG frame saved.');}},'image/png');
+      $('#export-dialog').close();
+    }catch(e){toast('Capture failed: '+e.message);}
   }
-  $('#open-export').onclick=()=>$('#export-dialog').showModal();$('#shot').onclick=captureStill;
+  // ── PNG export overlays: 2D text and PNG images placed on a live preview, ──
+  // composited onto the full-resolution frame at download time. Positions are
+  // fractions of the frame so the preview and the export always match.
+  const overlays=[];let selectedOverlay=null,overlayDrag=null;
+  const escOverlay=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const overlayFont=px=>`900 ${Math.round(px)}px ui-sans-serif,system-ui,"Segoe UI",Tahoma,sans-serif`;
+  function overlayBox(ov,ctx,w,h){
+    if(ov.type==='text'){
+      ctx.save();ctx.font=overlayFont(ov.size*h);const m=ctx.measureText(ov.text||' ');ctx.restore();
+      const padX=m.width/2+ov.size*h*.2,padY=ov.size*h*.65;
+      return {x:ov.x*w-padX,y:ov.y*h-padY,w:padX*2,h:padY*2};
+    }
+    const iw=ov.w*w,ih=iw*((ov.img&&ov.img.naturalHeight/ov.img.naturalWidth)||.5);
+    return {x:ov.x*w-iw/2,y:ov.y*h-ih/2,w:iw,h:ih};
+  }
+  function drawOverlays(ctx,w,h){
+    for(const ov of overlays){
+      if(ov.type==='text'){
+        const px=ov.size*h;
+        ctx.save();ctx.font=overlayFont(px);ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=px*.14;ctx.shadowOffsetY=px*.04;
+        ctx.fillStyle=ov.color||'#ffffff';ctx.fillText(ov.text||'',ov.x*w,ov.y*h);ctx.restore();
+      }else if(ov.img&&ov.img.complete&&ov.img.naturalWidth){
+        const iw=ov.w*w,ih=iw*ov.img.naturalHeight/ov.img.naturalWidth;
+        ctx.drawImage(ov.img,ov.x*w-iw/2,ov.y*h-ih/2,iw,ih);
+      }
+    }
+  }
+  function refreshOverlayPreview(){
+    const pc=$('#overlay-preview');if(!pc)return;
+    cleanRender();
+    const w=canvas.width,h=canvas.height;
+    const cssW=Math.max(120,pc.clientWidth||pc.parentElement.clientWidth-12);
+    const cssH=Math.max(40,Math.round(cssW*h/Math.max(1,w)));
+    if(pc.width!==cssW||pc.height!==cssH){pc.width=cssW;pc.height=cssH;}
+    const ctx=pc.getContext('2d');
+    ctx.clearRect(0,0,cssW,cssH);ctx.drawImage(canvas,0,0,cssW,cssH);
+    drawOverlays(ctx,cssW,cssH);
+    if(selectedOverlay){
+      const b=overlayBox(selectedOverlay,ctx,cssW,cssH);
+      ctx.save();ctx.strokeStyle='#a9d66b';ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.restore();
+    }
+  }
+  function renderOverlayList(){
+    const list=$('#overlay-list');if(!list)return;
+    if(!overlays.length){list.innerHTML='<p class="overlay-empty">No overlays — the PNG exports exactly as shown above.</p>';return;}
+    list.innerHTML=overlays.map((ov,i)=>{
+      const sel=ov===selectedOverlay?' selected':'';
+      if(ov.type==='text')return `<div class="overlay-row${sel}" data-i="${i}"><span class="ov-label">TEXT</span><input type="text" class="ov-text" value="${escOverlay(ov.text)}" maxlength="120" placeholder="Your text"><input type="range" class="ov-size" min="2" max="30" step="0.5" value="${(ov.size*100).toFixed(1)}" title="Size"><input type="color" class="ov-color" value="${ov.color}" title="Color"><button class="ov-del" title="Remove">✕</button></div>`;
+      return `<div class="overlay-row${sel}" data-i="${i}"><span class="ov-label">PNG</span><span class="ov-name" title="${escOverlay(ov.name||'image')}">${escOverlay(ov.name||'image')}</span><input type="range" class="ov-scale" min="5" max="150" step="1" value="${Math.round(ov.w*100)}" title="Width"><button class="ov-del" title="Remove">✕</button></div>`;
+    }).join('');
+  }
+  function overlayChanged(rebuild){if(rebuild)renderOverlayList();refreshOverlayPreview();}
+  $('#overlay-list').addEventListener('input',e=>{
+    const row=e.target.closest('.overlay-row');if(!row)return;
+    const ov=overlays[+row.dataset.i];if(!ov)return;
+    if(e.target.classList.contains('ov-text'))ov.text=e.target.value;
+    else if(e.target.classList.contains('ov-size'))ov.size=+e.target.value/100;
+    else if(e.target.classList.contains('ov-color'))ov.color=e.target.value;
+    else if(e.target.classList.contains('ov-scale'))ov.w=+e.target.value/100;
+    refreshOverlayPreview();
+  });
+  $('#overlay-list').addEventListener('click',e=>{
+    const row=e.target.closest('.overlay-row');if(!row)return;
+    const i=+row.dataset.i;
+    if(e.target.classList.contains('ov-del')){overlays.splice(i,1);selectedOverlay=overlays[Math.min(i,overlays.length-1)]||null;overlayChanged(true);return;}
+    selectedOverlay=overlays[i]||null;renderOverlayList();refreshOverlayPreview();
+  });
+  $('#add-overlay-text').onclick=()=>{
+    const ov={type:'text',text:'Your text',x:.5,y:.78,size:.09,color:'#ffffff'};
+    overlays.push(ov);selectedOverlay=ov;overlayChanged(true);
+    const inp=$('#overlay-list .overlay-row.selected .ov-text');if(inp){inp.focus();inp.select();}
+  };
+  $('#add-overlay-image').onclick=()=>$('#overlay-image-file').click();
+  $('#overlay-image-file').onchange=async e=>{
+    const f=e.target.files[0];e.target.value='';if(!f)return;
+    try{
+      const url=URL.createObjectURL(f),img=new Image();img.src=url;await img.decode();URL.revokeObjectURL(url);
+      overlays.push({type:'image',img,name:f.name,x:.5,y:.5,w:.35});
+      selectedOverlay=overlays[overlays.length-1];overlayChanged(true);
+    }catch(err){toast('Could not load that image: '+err.message);}
+  };
+  function overlayPoint(e){
+    const p=$('#overlay-preview'),r=p.getBoundingClientRect();
+    return {x:(e.clientX-r.left)*p.width/Math.max(1,r.width),y:(e.clientY-r.top)*p.height/Math.max(1,r.height)};
+  }
+  function hitOverlay(pt){
+    const p=$('#overlay-preview'),ctx=p.getContext('2d');
+    for(let i=overlays.length-1;i>=0;i--){
+      const b=overlayBox(overlays[i],ctx,p.width,p.height);
+      if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h)return overlays[i];
+    }
+    return null;
+  }
+  $('#overlay-preview').addEventListener('pointerdown',e=>{
+    const pt=overlayPoint(e);
+    selectedOverlay=hitOverlay(pt);
+    if(selectedOverlay){
+      const p=$('#overlay-preview'),b=overlayBox(selectedOverlay,p.getContext('2d'),p.width,p.height);
+      overlayDrag={ov:selectedOverlay,dx:pt.x-(b.x+b.w/2),dy:pt.y-(b.y+b.h/2)};
+      e.target.setPointerCapture(e.pointerId);
+    }
+    renderOverlayList();refreshOverlayPreview();
+  });
+  $('#overlay-preview').addEventListener('pointermove',e=>{
+    if(!overlayDrag)return;
+    const pt=overlayPoint(e),p=$('#overlay-preview');
+    overlayDrag.ov.x=Math.min(1.25,Math.max(-.25,(pt.x-overlayDrag.dx)/Math.max(1,p.width)));
+    overlayDrag.ov.y=Math.min(1.25,Math.max(-.25,(pt.y-overlayDrag.dy)/Math.max(1,p.height)));
+    refreshOverlayPreview();
+  });
+  const stopOverlayDrag=()=>{overlayDrag=null;};
+  $('#overlay-preview').addEventListener('pointerup',stopOverlayDrag);
+  $('#overlay-preview').addEventListener('pointercancel',stopOverlayDrag);
+  function composeFrame(){
+    const c=document.createElement('canvas');c.width=canvas.width;c.height=canvas.height;
+    const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);drawOverlays(ctx,c.width,c.height);
+    return c;
+  }
+  $('#open-export').onclick=()=>{$('#export-dialog').showModal();overlayChanged(true);};$('#shot').onclick=captureStill;
   $('#help-btn').onclick=()=>$('#help-dialog').showModal();
   $$('.dialog-close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   $$('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));

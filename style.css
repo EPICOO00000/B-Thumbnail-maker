@@ -233,3 +233,22 @@ body[data-device="touch"] #ghost-status{z-index:59}
 
 
 
+
+/* PNG export: 2D overlay tools (text / image) */
+.overlay-tools{display:flex;gap:7px;margin:4px 0 10px}
+.export-mini-btn{flex:1;padding:8px;font-size:9px;font-weight:600;background:#2b3734;border:1px solid #4b5e47;border-radius:6px;color:#cfe0c9;cursor:pointer;letter-spacing:.3px}
+.export-mini-btn:hover{border-color:#8fba60;color:var(--lime)}
+.overlay-preview-wrap{background:#141b1e;border:1px solid #3d5148;border-radius:7px;padding:6px}
+#overlay-preview{display:block;width:100%;border-radius:4px;cursor:grab;touch-action:none;background:#0d1315}
+#overlay-preview:active{cursor:grabbing}
+#overlay-list{margin-top:8px}
+.overlay-empty{font-size:9px;color:var(--muted);margin:2px 0}
+.overlay-row{display:flex;align-items:center;gap:7px;background:#1a2326;border:1px solid #33423a;border-radius:6px;padding:7px 8px;margin-top:6px;font-size:9px;color:#aebeb6}
+.overlay-row.selected{border-color:#8fba60;background:#1f2b20}
+.overlay-row input[type=text]{flex:1;min-width:0;border:1px solid var(--line);border-radius:4px;background:#131a1d;color:var(--text);padding:5px 6px;font-size:10px}
+.overlay-row input[type=range]{flex:0 1 84px;min-width:56px;accent-color:var(--lime);background:transparent}
+.overlay-row input[type=color]{width:28px;height:22px;padding:1px;border:1px solid var(--line);border-radius:4px;background:none;cursor:pointer}
+.overlay-row .ov-del{border:0;background:none;color:#9aab9d;cursor:pointer;font-size:11px;padding:2px 5px;line-height:1}
+.overlay-row .ov-del:hover{color:#e09a8a}
+.overlay-row .ov-label{font-size:7px;letter-spacing:1px;font-weight:700;color:#8da48d;min-width:26px}
+.overlay-row .ov-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c4d2cc}
